@@ -1,0 +1,6 @@
+[
+  { "name": "01-farmyard-chase.png", "query": "?shot=play&seed=7" },
+  { "name": "02-title-screen.png", "query": "?shot=title" },
+  { "name": "03-kitchen-knives.png", "query": "?shot=kitchen&seed=7" },
+  { "name": "04-caught-by-the-farmer.png", "query": "?shot=caught" }
+]

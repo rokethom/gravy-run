@@ -16,6 +16,21 @@ import { drawKnife, drawOven, drawBale, drawFence, drawDust } from './art-props.
 import { drawHud, drawScorePop } from './hud.js';
 import { drawTitle, drawCaught, drawEscaped, drawPause } from './screens.js';
 import { applyShotMode } from './shots.js';
+import { createCombo, noteDodge, noteHit, updateCombo, dodgeValue, milestoneWord } from './combo.js';
+import {
+  createFeedback,
+  callout as feedbackCallout,
+  noteNearMisses,
+  noteDash,
+  updateFeedback,
+  drawEdgeHeat,
+  drawIncoming,
+  drawDashLines,
+  drawNearMiss,
+  drawCallouts,
+  FEEDBACK,
+} from './feedback.js';
+import { createTips, updateTips, drawTips, finalStraightWords } from './tips.js';
 
 const CAMERA_OFFSET = 420;
 const BEST_KEY = 'gravy-run-best';
@@ -57,6 +72,10 @@ export function createGame(canvas, options = {}) {
     farmer: null,
     world: null,
     rng: makeRng(1),
+    combo: createCombo(),
+    feedback: createFeedback(),
+    tips: createTips(),
+    tipWords: null,
     camX: 0,
     frozen: Boolean(options.frozen),
   };
@@ -73,6 +92,10 @@ export function createGame(canvas, options = {}) {
     game.shake = 0;
     game.flash = 0;
     game.camX = 0;
+    game.combo = createCombo();
+    game.feedback = createFeedback();
+    game.tips = createTips();
+    game.tipWords = null;
     game.banner = game.world.banner;
   }
 
@@ -183,22 +206,37 @@ export function createGame(canvas, options = {}) {
 
     applyEvent(updateFarmer(farmer, dt, bird, world.hideTimer, game.world.stageIndex));
 
-    // Knives and fences that went by count as cleared.
+    // Knives and fences that went by count as cleared, and each one feeds the chain.
     for (const hazard of world.hazards) {
-      if (hazard.kind === 'knife' && hazard.scored && !hazard.credited) {
-        hazard.credited = true;
-        game.score += SCORE.knifeCleared;
-        pop('NICE DODGE +' + SCORE.knifeCleared);
-      }
-      if (hazard.kind === 'fence' && hazard.x < bird.x - 80 && !hazard.credited) {
-        hazard.credited = true;
-        game.score += SCORE.knifeCleared;
+      const knifeCleared = hazard.kind === 'knife' && hazard.scored && !hazard.credited;
+      const fenceCleared = hazard.kind === 'fence' && hazard.x < bird.x - 80 && !hazard.credited;
+      if (!knifeCleared && !fenceCleared) continue;
+      hazard.credited = true;
+      const chain = noteDodge(game.combo);
+      const gained = dodgeValue(SCORE.knifeCleared, chain.mult);
+      game.score += gained;
+      if (chain.milestone) {
+        pop(`${milestoneWord(chain.streak)} ×${chain.mult}`, '#ffd15c');
+        feedbackCallout(game.feedback, milestoneWord(chain.streak), '#ffd15c', VIEW.w / 2, 214);
+      } else if (knifeCleared) {
+        pop(`NICE DODGE +${gained}${chain.mult > 1 ? ` (×${chain.mult})` : ''}`);
       }
     }
+
+    // A whisker past a blade is worth something too, and it says so.
+    const whiskers = noteNearMisses(game.feedback, world.hazards, bird, game.camX);
+    if (whiskers > 0) {
+      game.score += FEEDBACK.nearMissBonus * whiskers;
+      audio.whoosh();
+    }
+
+    if (bird.dashing && Math.random() < dt * 22) noteDash(game.feedback, CAMERA_OFFSET - 40, bird.y);
 
     if (collisions.hit && bird.invulnerable <= 0) {
       const kind = collisions.hit.kind;
       hurtTurkey(bird);
+      const broken = noteHit(game.combo);
+      if (broken.lost > 2) feedbackCallout(game.feedback, 'CHAIN BROKEN', '#ff8a5c', VIEW.w / 2, 236);
       farmer.gap = Math.max(0, farmer.gap - gapAfterHit(kind));
       game.shake = 1;
       game.flash = kind === 'oven' ? 0.9 : 0.6;
@@ -221,6 +259,11 @@ export function createGame(canvas, options = {}) {
     const metres = metresOf(bird);
     game.score += (bird.speed * dt) / PX_PER_METRE * SCORE.perMetre;
     game.seconds += dt;
+    updateCombo(game.combo, dt);
+    updateFeedback(game.feedback, dt, farmer);
+    const tip = updateTips(game.tips, metres);
+    if (tip) game.tipWords = tip;
+    game.tipMetres = metres;
 
     if (escapeReached(bird)) endRun('escaped');
     else if (farmerCaught(farmer)) endRun('caught');
@@ -297,20 +340,44 @@ export function createGame(canvas, options = {}) {
       drawTitle(g, { clock: game.clock, best: game.best });
     } else {
       drawWorldEntities();
+      drawIncoming(g, game.world.hazards, game.camX, game.clock);
+      drawDashLines(g, game.feedback);
       drawCharacters();
+      drawNearMiss(g, game.feedback);
       drawScorePop(g, game.pops);
+      drawCallouts(g, game.feedback);
+      drawEdgeHeat(g, game.feedback);
       drawHud(g, {
         bird: game.bird,
         farmer: game.farmer,
         score: game.score,
         banner: game.banner,
+        combo: game.combo,
+        stageIndex: game.world.stageIndex,
       });
+      drawTips(g, game.tips, metres, game.camX, CAMERA_OFFSET);
+      const straight = game.mode === 'running' ? finalStraightWords(metres) : null;
+      if (straight) {
+        g.globalAlpha = 0.85;
+        g.fillStyle = '#ffd15c';
+        g.font = 'bold 22px Georgia, serif';
+        g.textAlign = 'center';
+        g.fillText(straight.toUpperCase(), VIEW.w / 2, VIEW.h - 96);
+        g.globalAlpha = 1;
+      }
       if (game.flash > 0) {
         g.fillStyle = `rgba(255, 80, 40, ${game.flash * 0.35})`;
         g.fillRect(0, 0, VIEW.w, VIEW.h);
       }
       if (game.mode === 'caught') {
-        drawCaught(g, { clock: game.clock, score: game.score, metres: metres, best: game.best });
+        drawCaught(g, {
+          clock: game.clock,
+          score: game.score,
+          metres: metres,
+          best: game.best,
+          combo: game.combo,
+          feedback: game.feedback,
+        });
       } else if (game.mode === 'escaped') {
         drawEscaped(g, {
           clock: game.clock,
@@ -318,6 +385,8 @@ export function createGame(canvas, options = {}) {
           seconds: game.seconds,
           lives: game.bird.lives,
           best: game.best,
+          combo: game.combo,
+          feedback: game.feedback,
         });
       } else if (game.mode === 'paused') {
         drawPause(g);
@@ -356,8 +425,10 @@ export function createGame(canvas, options = {}) {
   return { game, step, render, startRun, reset };
 }
 
-// Boot: the page ships one canvas and one module, so the module starts the game.
+// Boot: the page ships one canvas and one module, so the module starts the game. The game object is
+// left on window for the screenshot scenes and for poking at a run in the browser console.
 const canvas = document.getElementById('game');
 if (canvas instanceof HTMLCanvasElement) {
-  createGame(canvas);
+  const api = createGame(canvas);
+  window.__game = api.game;
 }

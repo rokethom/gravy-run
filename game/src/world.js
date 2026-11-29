@@ -25,38 +25,47 @@ export function metresOf(bird) {
   return bird.x / PX_PER_METRE;
 }
 
+function tooClose(world, x, min = 540) {
+  for (const hazard of world.hazards) {
+    if (Math.abs(hazard.x - x) < min) return true;
+  }
+  return false;
+}
+
 function spawnAhead(world, cameraX) {
   const horizon = cameraX + VIEW.w + 900;
-  const { stage, index } = stageAt(metresOf({ x: world.nextKnifeX }));
+  const { index } = stageAt(metresOf({ x: world.nextKnifeX }));
 
   while (world.nextKnifeX < horizon) {
     const knifeStage = stageAt(world.nextKnifeX / PX_PER_METRE).stage;
-    const high = world.rng.chance(0.38);
-    world.hazards.push(
-      createHazard('knife', world.nextKnifeX, {
-        high,
-        speed: 600 + index * 55,
-        spinSpeed: high ? -8 - index : 9 + index,
-      }),
-    );
-    world.nextKnifeX += knifeStage.knifeEvery * knifeStage.speed * world.rng.range(0.8, 1.25);
+    if (!tooClose(world, world.nextKnifeX)) {
+      const high = world.rng.chance(0.34);
+      world.hazards.push(
+        createHazard('knife', world.nextKnifeX, {
+          high,
+          speed: 600 + index * 55,
+          spinSpeed: high ? -8 - index : 9 + index,
+        }),
+      );
+    }
+    world.nextKnifeX += knifeStage.knifeEvery * knifeStage.speed * world.rng.range(1.0, 1.4);
   }
 
   while (world.nextOvenX < horizon) {
     const ovenStage = stageAt(world.nextOvenX / PX_PER_METRE).stage;
-    world.hazards.push(createHazard('oven', world.nextOvenX));
-    world.nextOvenX += ovenStage.ovenEvery * ovenStage.speed * world.rng.range(0.85, 1.3);
+    if (!tooClose(world, world.nextOvenX)) world.hazards.push(createHazard('oven', world.nextOvenX));
+    world.nextOvenX += ovenStage.ovenEvery * ovenStage.speed * world.rng.range(1.0, 1.4);
   }
 
   while (world.nextFenceX < horizon) {
-    world.hazards.push(createHazard('fence', world.nextFenceX));
-    world.nextFenceX += 1500 * world.rng.range(1.6, 2.6);
+    if (!tooClose(world, world.nextFenceX)) world.hazards.push(createHazard('fence', world.nextFenceX));
+    world.nextFenceX += 1500 * world.rng.range(1.8, 2.8);
   }
 
   while (world.nextBaleX < horizon) {
     const baleStage = stageAt(world.nextBaleX / PX_PER_METRE).stage;
-    world.hazards.push(createHazard('bale', world.nextBaleX));
-    world.nextBaleX += baleStage.baleEvery * baleStage.speed * world.rng.range(0.9, 1.4);
+    if (!tooClose(world, world.nextBaleX, 260)) world.hazards.push(createHazard('bale', world.nextBaleX));
+    world.nextBaleX += baleStage.baleEvery * baleStage.speed * world.rng.range(1.0, 1.5);
   }
 }
 

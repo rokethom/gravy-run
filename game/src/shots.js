@@ -11,31 +11,42 @@ const STEP = 1 / 120;
 // closes in. It is only used to reach a state worth photographing.
 function autopilot(game, hold) {
   const bird = game.bird;
-  const intent = { jump: false, jumpHeld: false, duck: false, dash: false };
+  const intent = { jump: false, jumpHeld: true, duck: false, dash: false };
   let wantJump = false;
   let wantDuck = false;
 
   for (const hazard of game.world.hazards) {
     const ahead = hazard.x - bird.x;
-    if (ahead < -10 || ahead > 340) continue;
+    if (ahead < -20 || ahead > 700) continue;
+    const closing = hazard.kind === 'knife' ? hazard.speed + bird.speed * 0.25 : bird.speed;
+    const timeToHit = ahead / Math.max(1, closing);
     if (hazard.kind === 'oven' || hazard.kind === 'fence') {
-      if (ahead < 230) wantJump = true;
-    } else if (hazard.kind === 'knife') {
-      if (ahead < 200 && ahead > 60) {
-        if (hazard.high) wantDuck = true;
-        else wantJump = true;
-      }
+      if (timeToHit < 0.34 && timeToHit > 0.02) wantJump = true;
+    } else if (hazard.kind === 'knife' && timeToHit < 0.4 && timeToHit > -0.02) {
+      if (hazard.high) wantDuck = true;
+      else wantJump = true;
     }
   }
 
-  if (wantJump && bird.onGround) {
-    intent.jump = true;
-    hold.jumpUntil = 0.16;
-  }
-  intent.jumpHeld = hold.jumpTimer > 0;
+  intent.jump = wantJump && bird.onGround;
+  intent.jumpHeld = true;
   intent.duck = wantDuck && bird.onGround;
-  intent.dash = game.farmer.gap < 240 && bird.stamina > 30;
+  intent.dash = game.farmer.gap < 300 && bird.stamina > 25;
+  void hold;
   return intent;
+}
+
+const SEEDS = [7, 1, 2, 3, 42, 11, 12, 13, 21, 22, 31, 33, 44, 55, 66, 77, 88, 99, 101, 202];
+
+// Try seeds until one carries the turkey to the metre the picture wants, so every scene is a real run
+// rather than a posed state.
+function sceneAt(game, step, targetMetres) {
+  for (const seed of SEEDS) {
+    game.startRun(seed);
+    runScene(game, step, { untilMetres: targetMetres });
+    if (game.mode === 'running' && game.bird.x / PX_PER_METRE >= targetMetres - 12) return seed;
+  }
+  return null;
 }
 
 function runScene(game, step, { seconds = 0, untilMetres = 0, pilot = true }) {
@@ -71,19 +82,16 @@ export function applyShotMode(game, step, mode, options = {}) {
   }
 
   if (mode === 'play') {
-    start();
-    runScene(game, step, { untilMetres: 260 });
-    // Hold a jump in progress so the shot catches the turkey in the air over an oven.
-    for (let i = 0; i < 40 && game.mode === 'running'; i += 1) step(STEP, { jump: game.bird.onGround, jumpHeld: true, duck: false, dash: false });
+    game.shotSeed = sceneAt(game, step, 300);
+    for (let i = 0; i < 30 && game.mode === 'running'; i += 1) step(STEP, autopilot(game, null));
     freeze();
     return;
   }
 
   if (mode === 'kitchen') {
-    start();
-    runScene(game, step, { untilMetres: 905 });
+    game.shotSeed = sceneAt(game, step, 900);
     // A few steps more so a knife and the farmer are both on screen.
-    for (let i = 0; i < 90 && game.mode === 'running'; i += 1) step(STEP, { jump: false, jumpHeld: false, duck: false, dash: true });
+    for (let i = 0; i < 45 && game.mode === 'running'; i += 1) step(STEP, { jump: false, jumpHeld: false, duck: false, dash: true });
     freeze();
     return;
   }
@@ -99,11 +107,11 @@ export function applyShotMode(game, step, mode, options = {}) {
   }
 
   if (mode === 'escaped') {
-    start();
-    runScene(game, step, { untilMetres: 1195, seconds: 180 });
+    const seed = sceneAt(game, step, 1190);
+    if (seed !== null) runScene(game, step, { seconds: 4 });
     if (game.mode === 'running') {
       // The gate is close: one last clear stretch brings the run home.
-      for (let i = 0; i < 400 && game.mode === 'running'; i += 1) step(STEP, autopilot(game, { jumpTimer: 0, jumpUntil: 0 }));
+      for (let i = 0; i < 600 && game.mode === 'running'; i += 1) step(STEP, autopilot(game, null));
     }
     if (game.mode === 'running') {
       game.mode = 'escaped';

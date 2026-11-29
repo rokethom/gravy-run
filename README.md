@@ -20,8 +20,9 @@ drawn with the Canvas 2D API by the game's own code.
 node serve.ts            # serves game/ at http://localhost:8080
 ```
 
-Then open <http://localhost:8080/>. Controls: **Space / click** jump (tap again in the air to keep the
-hop short), **S** duck and hide behind a hay bale, **Shift** dash, **P** pause, **R** restart.
+Then open <http://localhost:8080/>. Controls: **Space / click** jump (hold it for a full hop),
+**S** duck under the hanging cleavers and hold it beside a hay bale to hide, **Shift** dash,
+**P** pause, **R** restart.
 
 ## Hand it in
 
